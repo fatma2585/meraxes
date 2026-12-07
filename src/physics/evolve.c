@@ -2,7 +2,6 @@
 #include "blackhole_feedback.h"
 #include "cooling.h"
 #include "core/stellar_feedback.h"
-#include "emission_lines.h"
 #if USE_MINI_HALOS
 #include "core/PopIII.h"
 #include "core/misc_tools.h"
@@ -38,7 +37,6 @@ int evolve_galaxies(fof_group_t* fof_group, int snapshot, int NGal, int NFof)
   int NSteps = run_globals.params.NSteps;
   bool Flag_IRA = (bool)(run_globals.params.physics.Flag_IRA);
 #if USE_MINI_HALOS
-  double DiskMetallicity; // Need this to compute the internal enrichment in a more accurate way
   bool Flag_Metals = (bool)(run_globals.params.Flag_IncludeMetalEvo);
 #endif
 
@@ -108,12 +106,7 @@ int evolve_galaxies(fof_group_t* fof_group, int snapshot, int NGal, int NFof)
               previous_merger_driven_BH_growth(gal, snapshot);
 
 #if USE_MINI_HALOS
-            DiskMetallicity = calc_metallicity(
-              gal->ColdGas, gal->MetalsColdGas); // A more accurate way to account for the internal enrichment!
-            if ((DiskMetallicity / 0.01) > run_globals.params.physics.ZCrit)
-              gal->Galaxy_Population = 2;
-            else
-              gal->Galaxy_Population = 3;
+            set_population_from_cold_gas(gal);
 #endif
 
             insitu_star_formation(gal, snapshot);
@@ -154,14 +147,6 @@ int evolve_galaxies(fof_group_t* fof_group, int snapshot, int NGal, int NFof)
       }
     }
   }
-
-  // [O III] is computed once per snapshot from each galaxy's final state, after
-  // all in-situ star formation and merger-driven bursts above are complete.
-  for (int i_fof = 0; i_fof < NFof; i_fof++)
-    for (halo = fof_group[i_fof].FirstHalo; halo != NULL; halo = halo->NextHaloInFOFGroup)
-      for (gal = halo->Galaxy; gal != NULL; gal = gal->NextGalInHalo)
-        if (gal->Type < 3)
-          compute_LOIII(gal, snapshot);
 
   if (gal_counter + (run_globals.NGhosts) != NGal) {
     mlog_error("We have not processed the expected number of galaxies...");

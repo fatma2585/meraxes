@@ -4,6 +4,7 @@
 #include "core/magnitudes.h"
 #include "core/misc_tools.h"
 #include "core/reionization.h"
+#include "emission_lines.h"
 #include "meraxes.h"
 #include "star_formation.h"
 #include "supernova_feedback.h"
@@ -36,6 +37,18 @@ static void backfill_ghost_star_formation(galaxy_t* gal, double m_stars, double 
   }
 }
 
+#if USE_MINI_HALOS
+// Classifies the stars the galaxy forms next by the metallicity of its cold gas: Pop. II
+// above ZCrit (in units of a metal mass fraction of 0.01), Pop. III otherwise. Cooling,
+// feedback and mergers change this metallicity, in either direction, so it is called
+// before every star-formation event: in-situ star formation and merger-driven bursts.
+void set_population_from_cold_gas(galaxy_t* gal)
+{
+  const double metallicity = calc_metallicity(gal->ColdGas, gal->MetalsColdGas);
+  gal->Galaxy_Population = (metallicity / 0.01 > run_globals.params.physics.ZCrit) ? 2 : 3;
+}
+#endif
+
 void update_reservoirs_from_sf(galaxy_t* gal, double new_stars, int snapshot, SFtype type)
 {
   if (new_stars > 0) {
@@ -48,15 +61,19 @@ void update_reservoirs_from_sf(galaxy_t* gal, double new_stars, int snapshot, SF
     // update the galaxy's SFR value
     double sfr = new_stars / gal->dt;
 
-    // Retain the birth abundance before feedback alters or exhausts the gas.
-    // Use the same weights as the instantaneous and cumulative source models.
+    // X-ray and [O III] emission of this event, from its own SFR and the gas
+    // metallicity before the reservoirs are updated. Star formation removes gas at
+    // this Z, so it is also the cold-gas Z after star formation and before this
+    // event's SN feedback recycles, enriches or reheats the gas. Both sources add
+    // over events and in mergers, so no mean metallicity is needed.
 #if USE_MINI_HALOS
     if (gal->Galaxy_Population == 2)
 #endif
     {
-      gal->StarFormingGasMetallicity =
-        (gal->Sfr * gal->StarFormingGasMetallicity + sfr * metallicity) / (gal->Sfr + sfr);
-      gal->GrossStellarMetals += new_stars * metallicity;
+      double xray_factor = xray_metallicity_factor(metallicity);
+      gal->XrayWeightedSfr += sfr * xray_factor;
+      gal->XrayWeightedGSM += new_stars * xray_factor;
+      compute_LOIII(gal, sfr, metallicity, snapshot);
     }
 
 #if USE_MINI_HALOS
