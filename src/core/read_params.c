@@ -10,9 +10,14 @@ static void check_problem_params(run_params_t* run_params)
     mlog_error("The current version of the code only works if NSteps = 1. Sorry! Exiting...");
     ABORT(EXIT_FAILURE);
   }
-  if ((run_params->physics.Flag_AGNDustExtinction != 0) && (run_params->physics.Flag_AGNDustExtinction != 1)) {
-    mlog_error("Flag_AGNDustExtinction = %d: use 0 (the quasar_open_angle cone) or 1 (the Shen+20 dust).",
+  if ((run_params->physics.Flag_AGNDustExtinction < 0) || (run_params->physics.Flag_AGNDustExtinction > 2)) {
+    mlog_error("Flag_AGNDustExtinction = %d: use 0 (the quasar_open_angle cone), 1 (Shen+20 dust with the host "
+               "metallicity) or 2 (as 1, x ((1+z)/AGNDustzPivot)^-AGNDustzIndex).",
                run_params->physics.Flag_AGNDustExtinction);
+    ABORT(EXIT_FAILURE);
+  }
+  if (run_params->physics.AGNDustzPivot <= 0.0) {
+    mlog_error("AGNDustzPivot = %g: must be > 0.", run_params->physics.AGNDustzPivot);
     ABORT(EXIT_FAILURE);
   }
   if (run_params->physics.Flag_UseXrayMetallicity && run_params->physics.XrayScatterDex > ABS_TOL) {
@@ -1011,6 +1016,18 @@ void read_parameter_file(char* fname, int mode)
       required_tag[n_param] = 0; /* optional: absent -> 0 */
       params_type[n_param++] = PARAM_TYPE_INT;
       (run_params->physics).Flag_AGNDustExtinction = 0;
+
+      strncpy(params_tag[n_param], "AGNDustzPivot", tag_length);
+      params_addr[n_param] = &(run_params->physics).AGNDustzPivot;
+      required_tag[n_param] = 0; /* optional: absent -> 3 */
+      params_type[n_param++] = PARAM_TYPE_DOUBLE;
+      (run_params->physics).AGNDustzPivot = 3.0;
+
+      strncpy(params_tag[n_param], "AGNDustzIndex", tag_length);
+      params_addr[n_param] = &(run_params->physics).AGNDustzIndex;
+      required_tag[n_param] = 0; /* optional: absent -> 6 */
+      params_type[n_param++] = PARAM_TYPE_DOUBLE;
+      (run_params->physics).AGNDustzIndex = 6.0;
 
       strncpy(params_tag[n_param], "ReionSobacchi_Zre", tag_length);
       params_addr[n_param] = &(run_params->physics).ReionSobacchi_Zre;

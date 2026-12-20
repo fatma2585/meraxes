@@ -304,8 +304,10 @@ $\exp[(\ln 10)^2\texttt{XrayScatterDex}^2/2]$.
 | `BlackHoleSeed` | `1e-7` | BH seed mass in internal mass units. |
 | `BlackHoleMassLimitReion` | `-1` | BH mass cutoff for ionizing sources; negative disables the cutoff. |
 | `quasar_mode_scaling` | `0.0` | Redshift scaling of quasar-mode BH growth. |
-| `quasar_open_angle` | `80.0` | Quasar opening angle, degrees. Not used when `Flag_AGNDustExtinction` = 1. |
-| `Flag_AGNDustExtinction` | `0` | AGN obscuration: 0 = the cone of `quasar_open_angle`; 1 = the Shen+20 dust of each AGN (its N_H times a dust-to-gas ratio) for the quasar UV luminosity function and the escaping ionising photons, see [Luminosity and escaping photons](formulas/galaxies.md#luminosity-and-escaping-photons). |
+| `quasar_open_angle` | `80.0` | Quasar opening angle, degrees. Not used when `Flag_AGNDustExtinction` = 1 or 2. |
+| `Flag_AGNDustExtinction` | `0` | AGN obscuration: 0 = the cone of `quasar_open_angle`; 1 = the Shen+20 dust of each AGN (its N_H times a dust-to-gas ratio) for the quasar UV luminosity function and the escaping ionising photons, with the dust-to-gas ratio relative to the Milky Way = the host's cold-gas metallicity Z_cold / 0.02, taken when the black hole accretes, before its own quasar-mode feedback (no metals = no dust; the log reports how many AGN had none); 2 = as 1, times ((1+z)/`AGNDustzPivot`)^-`AGNDustzIndex` for both the UV LF and the ionising photons. See [Luminosity and escaping photons](formulas/galaxies.md#luminosity-and-escaping-photons). |
+| `AGNDustzPivot` | `3.0` | `Flag_AGNDustExtinction` = 2 only: the AGN dust-to-gas ratio is multiplied by ((1+z)/`AGNDustzPivot`)^-`AGNDustzIndex` (attribute `DGR_z_factor` of the QuasarLF datasets); the factor is 1 at z = `AGNDustzPivot` - 1. Not in defaults.par (code default). |
+| `AGNDustzIndex` | `6.0` | Redshift index of that factor; > 0 = less dust per unit N_H (more gas-dominated obscurer) at higher z. Not in defaults.par (code default). |
 
 </details>
 

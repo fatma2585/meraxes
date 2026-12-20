@@ -148,6 +148,10 @@ int evolve_galaxies(fof_group_t* fof_group, int snapshot, int NGal, int NFof)
     }
   }
 
+  // AGN dust: how many accreting AGN had no metal-bearing cold gas before their feedback (all ranks)
+  if (run_globals.params.physics.Flag_AGNDustExtinction || run_globals.params.Flag_OutputQuasarLFDust)
+    log_agn_dust_prefeedback(snapshot);
+
   if (gal_counter + (run_globals.NGhosts) != NGal) {
     mlog_error("We have not processed the expected number of galaxies...");
     mlog("gal_counter = %d but NGal = %d", MLOG_MESG, gal_counter, NGal);

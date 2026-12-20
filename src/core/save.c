@@ -1390,9 +1390,18 @@ static void quasar_nh_probabilities(int nh_bin, double lx_1e10Lsun, double redsh
   p[4] *= 2.0; // the Compton-thick bin spans 2 dex
 }
 
-/* Adds one AGN, dimmed by its dust, to a luminosity function */
+/* An AGN's dust-to-gas ratio / Milky Way: the value kept at accretion (before its own feedback), else its host's now */
+static double agn_dust_scale(const galaxy_t* gal, double redshift)
+{
+  if (gal->AGNDustDGR >= 0.0)
+    return gal->AGNDustDGR;
+  return agn_dust_dgr_ratio(gal->ColdGas, gal->MetalsColdGas, redshift);
+}
+
+/* Adds one AGN, dimmed by its dust (dmag x dmag_scale), to a luminosity function */
 static void add_agn_dust(distribution_function_t* df,
                          double base_mag,
+                         double dmag_scale,
                          double duty,
                          const double p[5],
                          double dmag[5][AGN_DUST_NH_SAMPLES],
@@ -1409,7 +1418,7 @@ static void add_agn_dust(distribution_function_t* df,
     if (p[k] <= 0.0)
       continue;
     for (j = 0; j < AGN_DUST_NH_SAMPLES; j++) {
-      b = df_bin_index(df, base_mag + dmag[k][j]);
+      b = df_bin_index(df, base_mag + dmag_scale * dmag[k][j]);
       if (b < 0)
         continue;
       if (pbin[b] == 0.0)
@@ -1429,25 +1438,32 @@ static void add_agn_dust(distribution_function_t* df,
 static void write_quasarlf_dust_attrs(hid_t file_id, const char* group_name, const char* dataset, double redshift)
 {
   const char* model =
-    "QuasarLF with each AGN dimmed by A_1450 = (A_B/N_H) N_H (A_1450/A_B) DGR(z)/DGR(0) (Shen+20 Sec "
-    "3.2; Pei92 MW curve; Ma+16 DGR scaling) instead of the quasar_fobs cone: weight DutyCycleAGN; N_H = "
-    "the bin drawn for the AGN's X-ray obscuration (Ueda+14), spread evenly in log N_H over the bin";
+    "QuasarLF with each AGN dimmed by A_1450 = (A_B/N_H) N_H (A_1450/A_B) (Z_cold/0.02) DGR_z_factor (Shen+20 Sec "
+    "3.2; Pei92 MW curve; host cold-gas metallicity instead of Ma+16) instead of the quasar_fobs cone: weight "
+    "DutyCycleAGN; N_H = the bin drawn for the AGN's X-ray obscuration (Ueda+14), spread evenly in log N_H over the "
+    "bin";
+  const char* dgr_model =
+    "host cold-gas metallicity Z_cold / 0.02 per AGN, taken at accretion before the AGN's own feedback (no metals = no "
+    "dust), x DGR_z_factor = ((1+z)/AGNDustzPivot)^-AGNDustzIndex for Flag_AGNDustExtinction 2 (else 1)";
   char path[64];
   double ab_per_nh;
   double a1450_per_ab;
-  double dgr_ratio;
+  double z_factor;
   double a1450_per_nh;
   int n_samples;
 
   n_samples = AGN_DUST_NH_SAMPLES;
-  a1450_per_nh = shen20_a1450_per_nh(redshift, &ab_per_nh, &a1450_per_ab, &dgr_ratio);
+  z_factor = agn_dust_z_factor(redshift);
+  // A_1450 / N_H for a host with Z_cold = 0.02, z factor included
+  a1450_per_nh = shen20_a1450_per_nh(&ab_per_nh, &a1450_per_ab) * z_factor;
   snprintf(path, sizeof(path), "%s/%s", group_name, dataset);
   H5LTset_attribute_double(file_id, path, "A_B_per_NH", &ab_per_nh, 1);
   H5LTset_attribute_double(file_id, path, "A_1450_per_A_B", &a1450_per_ab, 1);
-  H5LTset_attribute_double(file_id, path, "DGR_ratio", &dgr_ratio, 1);
+  H5LTset_attribute_double(file_id, path, "DGR_z_factor", &z_factor, 1);
   H5LTset_attribute_double(file_id, path, "A_1450_per_NH", &a1450_per_nh, 1);
   H5LTset_attribute_int(file_id, path, "NH_samples_per_bin", &n_samples, 1);
   H5LTset_attribute_string(file_id, path, "dust_model", (char*)model);
+  H5LTset_attribute_string(file_id, path, "dgr_model", (char*)dgr_model);
 }
 
 static inline bool pass_write_check(galaxy_t* gal, bool flag_merger)
@@ -1685,7 +1701,7 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
     quasarlf_bcfaint.volume = df_volume;
   }
 
-  // Shen+20 dust: QuasarLF_dust, and QuasarLF / QuasarLF_BC with Flag_AGNDustExtinction = 1
+  // Shen+20 dust: QuasarLF_dust, and QuasarLF / QuasarLF_BC with Flag_AGNDustExtinction = 1 or 2
   dust_mode = run_globals.params.physics.Flag_AGNDustExtinction;
   do_quasarlf_dust = run_globals.params.Flag_OutputQuasarLF && run_globals.params.Flag_OutputQuasarLFDust;
   need_dust = run_globals.params.Flag_OutputQuasarLF && (dust_mode || do_quasarlf_dust);
@@ -1701,7 +1717,8 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
     quasarlf_dust.volume = df_volume;
   }
   if (need_dust) {
-    dust_a_per_nh = shen20_a1450_per_nh(dust_z, NULL, NULL, NULL);
+    // Milky-Way dust per N_H; each AGN's dust-to-gas ratio enters through agn_dust_scale
+    dust_a_per_nh = shen20_a1450_per_nh(NULL, NULL);
     get_nh_bin_edges(dust_nh_lo, dust_nh_hi);
     for (ik = 0; ik < 5; ik++)
       for (js = 0; js < AGN_DUST_NH_SAMPLES; js++)
@@ -1957,7 +1974,8 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
         if (val < 900.0 && weight > 0.0 && isfinite(val)) {
           if (dust_mode) {
             quasar_nh_probabilities(gal->NHbin, gal->QuasarLX, dust_z, dust_p);
-            add_agn_dust(&quasarlf, val, weight, dust_p, dust_dmag, dust_pbin, dust_touched);
+            add_agn_dust(
+              &quasarlf, val, agn_dust_scale(gal, dust_z), weight, dust_p, dust_dmag, dust_pbin, dust_touched);
           } else {
             bin_idx = df_bin_index(&quasarlf, val);
             if (bin_idx >= 0) {
@@ -1977,6 +1995,7 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
             quasar_nh_probabilities(gal->NHbin, gal->QuasarLX, dust_z, dust_p);
             add_agn_dust(&quasarlf_bcbright,
                          quasar_mag_from_luv(gal->QuasarLuvBCBright),
+                         agn_dust_scale(gal, dust_z),
                          weight,
                          dust_p,
                          dust_dmag,
@@ -1984,6 +2003,7 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
                          dust_touched);
             add_agn_dust(&quasarlf_bcfaint,
                          quasar_mag_from_luv(gal->QuasarLuvBCFaint),
+                         agn_dust_scale(gal, dust_z),
                          weight,
                          dust_p,
                          dust_dmag,
@@ -2012,7 +2032,8 @@ void write_snapshot(int n_write, int i_out, int* last_n_write)
         weight = output_buffer[buffer_count].DutyCycleAGN;
         if (val < 900.0 && weight > 0.0 && isfinite(val)) {
           quasar_nh_probabilities(gal->NHbin, gal->QuasarLX, dust_z, dust_p);
-          add_agn_dust(&quasarlf_dust, val, weight, dust_p, dust_dmag, dust_pbin, dust_touched);
+          add_agn_dust(
+            &quasarlf_dust, val, agn_dust_scale(gal, dust_z), weight, dust_p, dust_dmag, dust_pbin, dust_touched);
         }
       }
 

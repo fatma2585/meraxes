@@ -256,6 +256,8 @@ void merge_with_target(galaxy_t* gal, int* dead_gals, int snapshot)
   parent->BlackHoleAccretedHotMass += gal->BlackHoleAccretedHotMass;
   parent->BlackHoleAccretedColdMass += gal->BlackHoleAccretedColdMass;
   parent->BlackHoleAccretingColdMass += gal->BlackHoleAccretingColdMass;
+  if (parent->AGNDustDGR < 0.0) // AGN dust: a merged-in AGN keeps its pre-feedback dust-to-gas ratio
+    parent->AGNDustDGR = gal->AGNDustDGR;
   parent->BHemissivity += gal->BHemissivity;
   parent->BlackHoleMass += gal->BlackHoleMass;
   parent->EffectiveBHM += gal->EffectiveBHM;

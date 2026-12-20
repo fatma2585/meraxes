@@ -68,8 +68,13 @@ extern "C"
   void get_nh_transmission(double T_out[5]);
   void get_nh_fracs(double LX_1e10Lsun, double redshift, double f_out[5]);
   void get_nh_bin_edges(double lo[5], double hi[5]);
-  // A_1450 / N_H [mag cm^2]; its factors through the non-NULL pointers
-  double shen20_a1450_per_nh(double redshift, double* ab_per_nh, double* a1450_per_ab, double* dgr_ratio);
+  // A_1450 / N_H [mag cm^2] for Milky-Way dust; its factors through the non-NULL pointers
+  double shen20_a1450_per_nh(double* ab_per_nh, double* a1450_per_ab);
+  // ((1+z)/AGNDustzPivot)^-AGNDustzIndex for Flag_AGNDustExtinction 2, else 1
+  double agn_dust_z_factor(double redshift);
+  // AGN dust-to-gas ratio relative to the Milky Way: host Z_cold / 0.02 x agn_dust_z_factor
+  double agn_dust_dgr_ratio(double cold_gas, double metals_cold_gas, double redshift);
+  void log_agn_dust_prefeedback(int snapshot);
   /* Builds the s_T_hard/s_T_soft NH-transmission tables once. Must be called during startup (init_meraxes(), after
    * params are loaded) */
   void init_xray_obscuration_tables(void);

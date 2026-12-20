@@ -291,8 +291,17 @@ void set_quasar_fobs()
 
   if (params->Flag_AGNDustExtinction) {
     params->quasar_fobs = 1.0;
-    mlog("AGN obscuration: Shen+20 dust extinction (Flag_AGNDustExtinction = 1); quasar_open_angle is not used",
+    mlog("AGN obscuration: Shen+20 dust extinction (Flag_AGNDustExtinction = %d); quasar_open_angle is not used",
+         MLOG_MESG | MLOG_FLUSH,
+         params->Flag_AGNDustExtinction);
+    mlog("AGN dust-to-gas ratio: host cold-gas metallicity Z_cold / 0.02, taken before the AGN's own feedback "
+         "(no metals = no dust)",
          MLOG_MESG | MLOG_FLUSH);
+    if (params->Flag_AGNDustExtinction == 2)
+      mlog("AGN dust-to-gas ratio x ((1+z)/%g)^-%g (AGNDustzPivot, AGNDustzIndex; UV LF and 912 A)",
+           MLOG_MESG | MLOG_FLUSH,
+           params->AGNDustzPivot,
+           params->AGNDustzIndex);
     return;
   }
   params->quasar_fobs = 1. - cos(params->quasar_open_angle / 180. * M_PI / 2.);

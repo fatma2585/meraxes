@@ -112,8 +112,11 @@ typedef struct physics_params_t
   double quasar_mode_scaling;
   double quasar_open_angle;
   double quasar_fobs;
-  /* 1 = Shen+20 dust instead of the quasar_open_angle cone */
+  /* 0 = cone; 1 = Shen+20 dust, host Z_cold / 0.02; 2 = 1 x ((1+z)/AGNDustzPivot)^-AGNDustzIndex */
   int Flag_AGNDustExtinction;
+  /* Flag_AGNDustExtinction 2: AGN dust-to-gas ratio x ((1+z)/AGNDustzPivot)^-AGNDustzIndex (UV LF and 912 A) */
+  double AGNDustzPivot;
+  double AGNDustzIndex;
 
   double SfCriticalSDNorm_III;
   double SfEfficiency_III;
@@ -780,6 +783,7 @@ typedef struct galaxy_t
   double EffectiveBHM;
   double EffectiveBHAR;
   double DutyCycleAGN;
+  double AGNDustDGR; //!< AGN dust-to-gas ratio / Milky Way before the AGN's own feedback; -1 if unset
   double BlackHoleAccretedHotMass;
   double BlackHoleAccretedColdMass;
   double BlackHoleAccretingColdMass;

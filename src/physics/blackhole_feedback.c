@@ -210,6 +210,7 @@ void get_nh_bin_edges(double lo[5], double hi[5])
 /* Shen et al. (2020) Sec. 3.2 dust: A_lambda = (A_B/N_H) N_H (A_lambda/A_B) DGR(z)/DGR(0) */
 #define SHEN20_AB_PER_NH 8.47e-22   /* A_B / N_H [mag cm^2] */
 #define SHEN20_LAMBDA_ION_UM 0.0912 /* Lyman limit [micron] */
+#define AGN_DUST_Z_REF 0.02         /* Z of the Milky-Way dust-to-gas ratio (as the galaxy dust, Qiu+19) */
 
 /* Pei (1992) Milky-Way curve: A_lambda / A_B, lambda in micron */
 static double pei92_mw_xi(double lambda_um)
@@ -227,53 +228,105 @@ static double pei92_mw_xi(double lambda_um)
   return xi;
 }
 
-/* DGR(z) / DGR(0) (Ma et al. 2016) */
-static double shen20_dgr_ratio(double redshift)
-{
-  return pow(10.0, 0.93 * (exp(-0.43 * redshift) - 1.0));
-}
-
-double shen20_a1450_per_nh(double redshift, double* ab_per_nh, double* a1450_per_ab, double* dgr_ratio)
+/* A_1450 / N_H [mag cm^2] for the Milky-Way dust-to-gas ratio */
+double shen20_a1450_per_nh(double* ab_per_nh, double* a1450_per_ab)
 {
   double r_curve;
-  double r_dgr;
 
   r_curve = pei92_mw_xi(0.145) / pei92_mw_xi(0.44);
-  r_dgr = shen20_dgr_ratio(redshift);
   if (ab_per_nh != NULL)
     *ab_per_nh = SHEN20_AB_PER_NH;
   if (a1450_per_ab != NULL)
     *a1450_per_ab = r_curve;
-  if (dgr_ratio != NULL)
-    *dgr_ratio = r_dgr;
-  return SHEN20_AB_PER_NH * r_curve * r_dgr;
+  return SHEN20_AB_PER_NH * r_curve;
 }
 
-/* Dust transmission at 912 A averaged over an N_H bin (Flag_AGNDustExtinction) */
-static double agn_dust_escape_ionising(int nh_bin, double redshift)
+/* AGN dust-to-gas factor ((1+z)/AGNDustzPivot)^-AGNDustzIndex for Flag_AGNDustExtinction 2, else 1 */
+double agn_dust_z_factor(double redshift)
 {
-  static double table_z = -1.0;
-  static double table[5];
+  physics_params_t* physics = &(run_globals.params.physics);
+
+  if (physics->Flag_AGNDustExtinction != 2)
+    return 1.0;
+  return pow((1.0 + redshift) / physics->AGNDustzPivot, -physics->AGNDustzIndex);
+}
+
+/* AGN dust-to-gas ratio relative to the Milky Way: host Z_cold / 0.02 (no metals = no dust) x agn_dust_z_factor */
+double agn_dust_dgr_ratio(double cold_gas, double metals_cold_gas, double redshift)
+{
+  return calc_metallicity(cold_gas, metals_cold_gas) / AGN_DUST_Z_REF * agn_dust_z_factor(redshift);
+}
+
+/* Accreting AGN this snapshot, and those whose host had no metal-bearing cold gas before feedback */
+static long agn_dust_n_all = 0;
+static long agn_dust_n_nogas = 0;
+static double agn_dust_duty_all = 0.0;
+static double agn_dust_duty_nogas = 0.0;
+
+/* Keeps the host's dust-to-gas ratio from before the AGN's own feedback, for the UV LF and 912 A dust */
+static void record_agn_dust_dgr(galaxy_t* gal, double redshift)
+{
+  gal->AGNDustDGR = agn_dust_dgr_ratio(gal->ColdGas, gal->MetalsColdGas, redshift);
+  agn_dust_n_all++;
+  agn_dust_duty_all += gal->DutyCycleAGN;
+  if (calc_metallicity(gal->ColdGas, gal->MetalsColdGas) <= 0.0) {
+    agn_dust_n_nogas++;
+    agn_dust_duty_nogas += gal->DutyCycleAGN;
+  }
+}
+
+/* Logs, then resets, the accreting AGN whose host had no metal-bearing cold gas before feedback */
+void log_agn_dust_prefeedback(int snapshot)
+{
+  long n_loc[2];
+  long n_tot[2];
+  double d_loc[2];
+  double d_tot[2];
+
+  n_loc[0] = agn_dust_n_all;
+  n_loc[1] = agn_dust_n_nogas;
+  d_loc[0] = agn_dust_duty_all;
+  d_loc[1] = agn_dust_duty_nogas;
+  MPI_Allreduce(n_loc, n_tot, 2, MPI_LONG, MPI_SUM, run_globals.mpi_comm);
+  MPI_Allreduce(d_loc, d_tot, 2, MPI_DOUBLE, MPI_SUM, run_globals.mpi_comm);
+  mlog(
+    "AGN dust before feedback, snapshot %d: %ld of %ld accreting AGN (duty share %.3f) had no metal-bearing cold gas "
+    "-> no dust",
+    MLOG_MESG,
+    snapshot,
+    n_tot[1],
+    n_tot[0],
+    (d_tot[0] > 0.0) ? d_tot[1] / d_tot[0] : 0.0);
+  agn_dust_n_all = 0;
+  agn_dust_n_nogas = 0;
+  agn_dust_duty_all = 0.0;
+  agn_dust_duty_nogas = 0.0;
+}
+
+/* Dust transmission at 912 A averaged over an N_H bin, for a dust-to-gas ratio dgr */
+static double agn_dust_escape_912(int nh_bin, double dgr)
+{
   double a_per_nh;
   double sum;
-  int k;
   int j;
 
+  a_per_nh = SHEN20_AB_PER_NH * pei92_mw_xi(SHEN20_LAMBDA_ION_UM) / pei92_mw_xi(0.44) * dgr;
+  sum = 0.0;
+  for (j = 0; j < AGN_DUST_NH_SAMPLES; j++)
+    sum +=
+      pow(10.0,
+          -0.4 * a_per_nh *
+            pow(10.0, LOG_NH_LO[nh_bin] + (j + 0.5) * (LOG_NH_HI[nh_bin] - LOG_NH_LO[nh_bin]) / AGN_DUST_NH_SAMPLES));
+  return sum / AGN_DUST_NH_SAMPLES;
+}
+
+/* Dust transmission at 912 A of an AGN (Flag_AGNDustExtinction), with the dust-to-gas ratio kept by record_agn_dust_dgr
+ */
+static double agn_dust_escape_ionising(const galaxy_t* gal, int nh_bin)
+{
   if ((nh_bin < 0) || (nh_bin > 4))
     return 1.0;
-  if (redshift != table_z) {
-    a_per_nh = SHEN20_AB_PER_NH * pei92_mw_xi(SHEN20_LAMBDA_ION_UM) / pei92_mw_xi(0.44) * shen20_dgr_ratio(redshift);
-    for (k = 0; k < 5; k++) {
-      sum = 0.0;
-      for (j = 0; j < AGN_DUST_NH_SAMPLES; j++)
-        sum += pow(10.0,
-                   -0.4 * a_per_nh *
-                     pow(10.0, LOG_NH_LO[k] + (j + 0.5) * (LOG_NH_HI[k] - LOG_NH_LO[k]) / AGN_DUST_NH_SAMPLES));
-      table[k] = sum / AGN_DUST_NH_SAMPLES;
-    }
-    table_z = redshift;
-  }
-  return table[nh_bin];
+  return agn_dust_escape_912(nh_bin, gal->AGNDustDGR);
 }
 
 /* Shen et al. (2020) 1-sigma uncertainty of the bolometric corrections (Eq. 4, Table 1) */
@@ -592,12 +645,15 @@ void previous_merger_driven_BH_growth(galaxy_t* gal, int snapshot)
     bc_band_factor = quasar_uv_bc_band_factor(gal->BlackHoleMass, accreted_mass);
     xr_band_factor = quasar_hard_bc_band_factor(gal->BlackHoleMass, accreted_mass);
     apply_xray_obscuration(quasar_lx, run_globals.ZZ[snapshot], &obs_fraction_hard, &obs_fraction_soft, &NH_bin);
-    // dust instead of the opening angle (quasar_fobs = 1)
-    if (run_globals.params.physics.Flag_AGNDustExtinction)
-      BHemissivity *= agn_dust_escape_ionising(NH_bin, run_globals.ZZ[snapshot]);
 
     gal->DutyCycleAGN = (accretion_time > 1e-30) ? (accretion_time / dt) : 0.0;
     CLAMP_0_1(gal->DutyCycleAGN);
+    // the host's dust-to-gas ratio now, before the quasar-mode feedback below
+    if (run_globals.params.physics.Flag_AGNDustExtinction || run_globals.params.Flag_OutputQuasarLFDust)
+      record_agn_dust_dgr(gal, run_globals.ZZ[snapshot]);
+    // dust instead of the opening angle (quasar_fobs = 1)
+    if (run_globals.params.physics.Flag_AGNDustExtinction)
+      BHemissivity *= agn_dust_escape_ionising(gal, NH_bin);
 
     gal->BlackHoleMass += (1. - ETA) * accreted_mass;
     gal->EffectiveBHM += BHemissivity * factor;
