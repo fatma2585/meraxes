@@ -16,7 +16,7 @@ static void check_problem_params(run_params_t* run_params)
                run_params->physics.Flag_AGNDustExtinction);
     ABORT(EXIT_FAILURE);
   }
-  if (run_params->physics.AGNDustzPivot <= 0.0) {
+  if ((run_params->physics.Flag_AGNDustExtinction == 2) && (run_params->physics.AGNDustzPivot <= 0.0)) {
     mlog_error("AGNDustzPivot = %g: must be > 0.", run_params->physics.AGNDustzPivot);
     ABORT(EXIT_FAILURE);
   }
